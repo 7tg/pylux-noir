@@ -33,6 +33,7 @@ public:
   bool pop(Element& item);
 
   bool wasEmpty() const;
+  size_t wasSize() const;
   bool wasFull() const;
   bool isLockFree() const;
 
@@ -82,6 +83,13 @@ bool CircularFifo<Element, Size>::wasEmpty() const
   return (_head.load() == _tail.load()); 
 }
 
+
+// snapshot; exact for neither side, but never more than the consumer can pop when it calls this
+template<typename Element, size_t Size>
+size_t CircularFifo<Element, Size>::wasSize() const
+{
+  return (_tail.load() + Capacity - _head.load()) % Capacity;
+}
 
 // snapshot with acceptance that this comparison is not atomic
 template<typename Element, size_t Size>

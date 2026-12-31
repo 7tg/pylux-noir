@@ -99,6 +99,24 @@ class CircularBuffer
 		}
 
 		/**
+		 * Full chunks waiting. Call only from the consumer.
+		 */
+		size_t ChunksAvailable() const
+		{
+			return full_queue.wasSize();
+		}
+
+		/**
+		 * Drop the oldest full chunks. Call only from the consumer.
+		 */
+		void DropChunks(size_t count)
+		{
+			uint8_t *chunk;
+			while(count-- > 0 && full_queue.pop(chunk))
+				free_queue.push(chunk);
+		}
+
+		/**
 		 * @return bytes that were popped
 		 */
 		size_t Pop(uint8_t *buf, size_t buf_size)
