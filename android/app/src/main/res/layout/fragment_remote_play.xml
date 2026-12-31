@@ -171,5 +171,9 @@
 
         app:fabSize="normal" />
 
+    <include
+        android:id="@+id/portalHome"
+        layout="@layout/view_portal_home" />
+
 </androidx.coordinatorlayout.widget.CoordinatorLayout>
 

@@ -29,6 +29,7 @@
             android:theme="@style/AppTheme.Toolbar">
 
             <RelativeLayout
+                android:id="@+id/toolbarContent"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:paddingStart="12dp"
@@ -139,6 +140,31 @@
                         android:clickable="true"
                         android:tint="#CCFFFFFF" />
 
+                </LinearLayout>
+
+                <!-- PlayStation Portal layout: replaces the action island -->
+                <LinearLayout
+                    android:id="@+id/portalStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="46dp"
+                    android:layout_alignParentEnd="true"
+                    android:layout_centerVertical="true"
+                    android:gravity="center_vertical"
+                    android:visibility="gone">
+
+                    <com.metallic.chiaki.portal.PortalStatusView
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent" />
+
+                    <ImageView
+                        android:id="@+id/portalMenuButton"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="12dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/portal_key_options"
+                        android:padding="11dp"
+                        android:src="@drawable/ic_portal_menu" />
                 </LinearLayout>
 
             </RelativeLayout>

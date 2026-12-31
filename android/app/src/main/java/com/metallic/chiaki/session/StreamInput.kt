@@ -17,7 +17,80 @@ class StreamInput(val context: Context, val preferences: Preferences): DualSense
 {
 	var controllerStateChangedCallback: ((ControllerState) -> Unit)? = null
 
+	// --- Quick menu (portal layout) ---
+
+	/** Called when Create + Options are pressed together; null leaves the two buttons to the console. */
+	var quickMenuCallback: (() -> Unit)? = null
+	/** Receives gamepad buttons as key codes while the menu is open and the controller is claimed. */
+	var quickMenuKey: ((code: Int, down: Boolean) -> Unit)? = null
+		set(value)
+		{
+			field = value
+			menuKeysDown = 0U
+			if(!usbControllerActive)
+			{
+				// The menu's window gets the release of whatever is held now
+				keyControllerState.buttons = 0U
+				keyControllerState.l2State = 0U
+				keyControllerState.r2State = 0U
+				motionControllerState.buttons = 0U
+			}
+			// Neither the chord nor the press that closes the menu may reach the game
+			holdInput = true
+			controllerStateUpdated()
+		}
+	private var menuKeysDown = 0U
+	/** Keeps input from the console until the menu is closed and everything has been let go. */
+	private var holdInput = false
+	private var pulsedButtons = 0U
+
+	/** Presses [button] on the console for [durationMs]. */
+	fun pulseButton(button: UInt, durationMs: Long)
+	{
+		pulsedButtons = button
+		controllerStateUpdated()
+		handler.postDelayed({
+			pulsedButtons = 0U
+			controllerStateUpdated()
+		}, durationMs)
+	}
+
 	val controllerState: ControllerState get()
+	{
+		val state = playerState
+		if(quickMenuCallback == null)
+			return state
+		if(!holdInput && state.buttons and QUICK_MENU_CHORD == QUICK_MENU_CHORD)
+		{
+			holdInput = true
+			handler.post { quickMenuCallback?.invoke() }
+		}
+		else if(holdInput && quickMenuKey == null && state.buttons == 0U && state.l2State < 16U && state.r2State < 16U)
+			holdInput = false
+		// Motion stays: it describes how the controller is held, not something the player does
+		val result = if(holdInput) ControllerState(gyroX = state.gyroX, gyroY = state.gyroY, gyroZ = state.gyroZ,
+			accelX = state.accelX, accelY = state.accelY, accelZ = state.accelZ,
+			orientX = state.orientX, orientY = state.orientY, orientZ = state.orientZ, orientW = state.orientW) else state
+		result.buttons = result.buttons or pulsedButtons
+		return result
+	}
+
+	private fun forwardMenuKeys(input: DualSenseInput)
+	{
+		var down = input.buttons and (DPAD_BUTTON_MASK or ControllerState.BUTTON_CROSS or ControllerState.BUTTON_MOON)
+		val limit = Short.MAX_VALUE / 2
+		if(input.leftY < -limit) down = down or ControllerState.BUTTON_DPAD_UP
+		if(input.leftY > limit) down = down or ControllerState.BUTTON_DPAD_DOWN
+		if(input.leftX < -limit) down = down or ControllerState.BUTTON_DPAD_LEFT
+		if(input.leftX > limit) down = down or ControllerState.BUTTON_DPAD_RIGHT
+		val changed = down xor menuKeysDown
+		menuKeysDown = down
+		for((button, code) in MENU_KEYS)
+			if(changed and button != 0U)
+				quickMenuKey?.invoke(code, down and button != 0U)
+	}
+
+	private val playerState: ControllerState get()
 	{
 		var controllerState = sensorControllerState or keyControllerState or motionControllerState
 
@@ -256,6 +329,8 @@ class StreamInput(val context: Context, val preferences: Preferences): DualSense
 
 	override fun onUsbControllerInput(input: DualSenseInput)
 	{
+		if(quickMenuKey != null)
+			forwardMenuKeys(input)
 		var buttons = input.buttons and DPAD_BUTTON_MASK.inv() and ControllerState.BUTTON_TOUCHPAD.inv()
 		if(swapCrossMoon)
 		{
@@ -960,6 +1035,16 @@ class StreamInput(val context: Context, val preferences: Preferences): DualSense
 	{
 		private const val DPAD_TOUCH_UPDATE_INTERVAL_MS = 10L
 		private const val NEW_DPAD_TOUCH_INTERVAL_MS = 500L
+
+		private val QUICK_MENU_CHORD = ControllerState.BUTTON_SHARE or ControllerState.BUTTON_OPTIONS
+
+		private val MENU_KEYS = listOf(
+			ControllerState.BUTTON_DPAD_UP to KeyEvent.KEYCODE_DPAD_UP,
+			ControllerState.BUTTON_DPAD_DOWN to KeyEvent.KEYCODE_DPAD_DOWN,
+			ControllerState.BUTTON_DPAD_LEFT to KeyEvent.KEYCODE_DPAD_LEFT,
+			ControllerState.BUTTON_DPAD_RIGHT to KeyEvent.KEYCODE_DPAD_RIGHT,
+			ControllerState.BUTTON_CROSS to KeyEvent.KEYCODE_BUTTON_A,
+			ControllerState.BUTTON_MOON to KeyEvent.KEYCODE_BUTTON_B)
 
 		private val DPAD_BUTTON_MASK = ControllerState.BUTTON_DPAD_LEFT or
 			ControllerState.BUTTON_DPAD_RIGHT or

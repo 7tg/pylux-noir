@@ -257,7 +257,7 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 				val session = Session(psnConnectInfo, logManager.createNewFile().file.absolutePath, logVerbose, smoothHapticRumble, dualShock4Mode)
 				started = session
 				session.eventCallback = this::eventCallback
-				session.setPsChord(true) // always on: safe, no user toggle
+				session.setPsChord(input.quickMenuCallback == null) // otherwise the same buttons open Pylux's menu
 				session.start()
 				if(publishVideoOutput(session, gen))
 					started = null
@@ -303,7 +303,7 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 				val session = Session(connectInfo, logManager.createNewFile().file.absolutePath, logVerbose, smoothHapticRumble, dualShock4Mode)
 				started = session
 				session.eventCallback = this::eventCallback
-				session.setPsChord(true) // always on: safe, no user toggle
+				session.setPsChord(input.quickMenuCallback == null) // otherwise the same buttons open Pylux's menu
 				session.start()
 				if(publishVideoOutput(session, gen))
 					started = null

@@ -38,6 +38,38 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"/>
 
+    <FrameLayout
+        android:id="@+id/portalConnecting"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/portal_background"
+        android:visibility="gone">
+
+        <com.metallic.chiaki.portal.PortalOrbView
+            android:id="@+id/portalOrb"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="42dp"
+            android:layout_marginTop="84dp"
+            android:fontFamily="sans-serif-light"
+            android:text="@string/portal_connecting"
+            android:textColor="#FFFFFF"
+            android:textSize="24sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="34dp"
+            android:text="@string/portal_connecting_hint"
+            android:textColor="#B9BBC6"
+            android:textSize="14sp" />
+    </FrameLayout>
+
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/overlay"
         android:layout_width="match_parent"

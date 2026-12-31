@@ -28,6 +28,11 @@ import com.metallic.chiaki.lib.DiscoveryHost
 import com.metallic.chiaki.manualconsole.EditManualConsoleActivity
 import com.metallic.chiaki.regist.RegistActivity
 import com.metallic.chiaki.regist.PsnAutoRegistration
+import com.metallic.chiaki.portal.PortalHome
+import com.metallic.chiaki.portal.PortalMenu
+import com.metallic.chiaki.portal.PortalMenuItem
+import com.metallic.chiaki.portal.PortalMenuSection
+import com.metallic.chiaki.portal.manualEntry
 import com.metallic.chiaki.stream.StreamActivity
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -50,6 +55,54 @@ class RemotePlayFragment : Fragment()
 
 	private lateinit var viewModel: MainViewModel
 	private lateinit var binding: FragmentRemotePlayBinding
+	/** Set while the PlayStation Portal layout is used instead of the console list. */
+	var portalHome: PortalHome? = null
+		private set
+	private var portalMenu: PortalMenu? = null
+
+	private fun updatePortalHome()
+	{
+		portalHome?.update(viewModel.displayHosts.value ?: listOf(), viewModel.discoveryActive.value ?: false)
+	}
+
+	fun openPortalMenu()
+	{
+		if(portalMenu?.isShowing == true)
+			return
+		portalHome?.cancelWake()
+		updatePortalHome()
+		val host = portalHome?.selected
+		val manual = host?.let { manualEntry(it, viewModel.displayHosts.value ?: listOf()) }
+		val console = listOfNotNull(
+			PortalMenuItem(R.drawable.ic_portal_power, getString(R.string.portal_menu_wake)) { wakeupHost(host!!) }
+				.takeIf { host?.isRegistered == true && host !is PsnDisplayHost },
+			PortalMenuItem(R.drawable.ic_portal_edit, getString(R.string.portal_menu_edit), { manual!!.host }) { editHost(manual!!) }.takeIf { manual != null },
+			PortalMenuItem(R.drawable.ic_portal_delete, getString(R.string.portal_menu_delete), { manual!!.host }) { deleteHost(manual!!) }.takeIf { manual != null },
+			PortalMenuItem(R.drawable.ic_console_simple, getString(R.string.portal_menu_register)) { showRegistration() },
+			PortalMenuItem(R.drawable.ic_add, getString(R.string.portal_menu_add)) { addManualConsole() },
+			PortalMenuItem(R.drawable.ic_refresh, getString(R.string.portal_menu_psn)) { refreshPsnConsoles() })
+		val quick = listOf(
+			PortalMenu.brightnessItem(requireActivity()),
+			PortalMenuItem(R.drawable.ic_portal_wifi, getString(R.string.portal_menu_search),
+				{ getString(if(viewModel.discoveryManager.active) R.string.portal_on else R.string.portal_off) }, closes = false) {
+				viewModel.discoveryManager.active = !viewModel.discoveryManager.active
+			},
+			PortalMenuItem(R.drawable.ic_settings, getString(R.string.portal_menu_settings)) {
+				startActivity(Intent(requireContext(), com.metallic.chiaki.settings.SettingsActivity::class.java))
+			})
+		portalMenu = PortalMenu(requireActivity(), listOf(
+			PortalMenuSection(getString(R.string.portal_menu_quick), quick),
+			PortalMenuSection(host?.name ?: getString(R.string.portal_menu_console), console))).also { it.show() }
+	}
+
+	override fun onDestroyView()
+	{
+		super.onDestroyView()
+		portalMenu?.dismiss()
+		portalMenu = null
+		portalHome?.cancelWake()
+		portalHome = null
+	}
 
 	override fun onCreateView(
 		inflater: LayoutInflater,
@@ -72,6 +125,13 @@ class RemotePlayFragment : Fragment()
 		setupFloatingActionButton()
 		setupRecyclerView()
 		observeViewModel()
+		if(Preferences(requireContext()).portalLayout)
+		{
+			portalHome = PortalHome(binding.portalHome, this::hostTriggered, this::wakeupHost, this::openPortalMenu)
+			binding.hostsRecyclerView.visibility = View.GONE
+			binding.floatingActionButton.visibility = View.GONE
+			updatePortalHome()
+		}
 		updateRefreshButtonText()
 		// Speed dial is INVISIBLE when collapsed but children stay in the tree; keep them unfocusable until expanded.
 		applySpeedDialFocusWhenCollapsed(binding.floatingActionButton.isExpanded)
@@ -179,6 +239,7 @@ class RemotePlayFragment : Fragment()
 			if (top)
 				binding.hostsRecyclerView.scrollToPosition(0)
 			updateEmptyInfo()
+			updatePortalHome()
 		})
 	}
 
@@ -186,6 +247,7 @@ class RemotePlayFragment : Fragment()
 	{
 		viewModel.discoveryActive.observe(viewLifecycleOwner, Observer { active ->
 			updateEmptyInfo()
+			updatePortalHome()
 		})
 	}
 
@@ -203,12 +265,13 @@ class RemotePlayFragment : Fragment()
 	override fun onStop()
 	{
 		super.onStop()
+		portalHome?.cancelWake()
 		viewModel.discoveryManager.pause()
 	}
 
 	private fun updateEmptyInfo()
 	{
-		if(viewModel.displayHosts.value?.isEmpty() ?: true)
+		if(portalHome == null && (viewModel.displayHosts.value?.isEmpty() ?: true))
 		{
 			binding.emptyInfoLayout.visibility = View.VISIBLE
 			val discoveryActive = viewModel.discoveryActive.value ?: false

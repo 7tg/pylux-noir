@@ -126,6 +126,11 @@ class CloudPlayFragment : Fragment()
 		super.onViewCreated(view, savedInstanceState)
 
 		preferences = Preferences(requireContext())
+		if(preferences.portalLayout)
+		{
+			view.findViewById<View>(R.id.cloudSubHeader).setBackgroundColor(0)
+			view.findViewById<View>(R.id.cloudAppBar).setBackgroundColor(0)
+		}
 		
 		// Load saved sort state
 		sortState = preferences.getCloudSortState()

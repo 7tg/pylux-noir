@@ -15,6 +15,7 @@ import android.os.*
 import android.util.Log
 import android.util.Rational
 import android.view.*
+import android.widget.CompoundButton
 import android.widget.EditText
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -32,7 +33,12 @@ import com.metallic.chiaki.lib.Codec
 import com.metallic.chiaki.stream.gpu.AdrenoExt
 import com.metallic.chiaki.lib.ConnectInfo
 import com.metallic.chiaki.lib.ConnectVideoProfile
+import com.metallic.chiaki.lib.ControllerState
 import com.metallic.chiaki.lib.StreamMetrics
+import com.metallic.chiaki.portal.PortalMenu
+import com.metallic.chiaki.portal.PortalMenuItem
+import com.metallic.chiaki.portal.PortalMenuSection
+import com.metallic.chiaki.portal.PortalOrbView
 import com.metallic.chiaki.session.DualSenseUsb
 import com.metallic.chiaki.session.StreamStateConnected
 import com.metallic.chiaki.session.StreamStateConnecting
@@ -130,6 +136,10 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 		viewModel.input.observe(this)
 
+		portalLayout = viewModel.preferences.portalLayout && !isTv()
+		// Before the session starts, which decides by this who gets Create + Options
+		viewModel.input.quickMenuCallback = if(portalLayout) this::openQuickMenu else null
+
 		binding = ActivityStreamBinding.inflate(layoutInflater)
 		setContentView(binding.root)
 		applyDisplayModePreference()
@@ -210,7 +220,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 						.setNegativeButton("Cancel", null)
 						.show()
 				} else {
-					showOverlay()
+					if(portalLayout) openQuickMenu() else showOverlay()
 				}
 			}
 		})
@@ -230,7 +240,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		})
 		adjustStreamViewAspect()
 
-		if (isTv()) {
+		if (isTv() || portalLayout) {
 			// On TV: hide the touch-oriented overlay and controls permanently
 			binding.overlay.isGone = true
 		}
@@ -354,6 +364,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		super.onResume()
 		activityStopped = false
 		wifiLock.acquire()
+		PortalMenu.applyBrightness(this)
 		Log.i("StreamActivity", "onResume: pip=$isInPictureInPictureMode session=${viewModel.session.session != null}")
 		hideSystemUI()
 		applyDisplayModePreference()
@@ -386,6 +397,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			viewModel.session.pause()
 		}
 		stopStatsPolling()
+		quickMenu?.dismiss()
 	}
 
 	override fun onStop()
@@ -521,6 +533,65 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 	// --- end PiP ---
 
+	// --- PlayStation Portal layout ---
+
+	private var portalLayout = false
+	private var quickMenu: PortalMenu? = null
+
+	private fun updateConnectingScreen(state: StreamState)
+	{
+		val view = binding.portalConnecting
+		view.animate().cancel()
+		if(state == StreamStateConnecting)
+		{
+			binding.portalOrb.mode = PortalOrbView.Mode.BUSY
+			view.alpha = 1f
+			view.isVisible = true
+		}
+		else if(state == StreamStateConnected)
+			view.animate().alpha(0f).setDuration(350).withEndAction { view.isGone = true }.start()
+	}
+
+	private fun openQuickMenu()
+	{
+		if(quickMenu?.isShowing == true || isFinishing || isInPictureInPictureMode)
+			return
+		fun onOff(value: () -> Boolean) = { getString(if(value()) R.string.portal_on else R.string.portal_off) }
+		fun toggle(icon: Int, title: Int, switch: CompoundButton) =
+			PortalMenuItem(icon, getString(title), onOff { switch.isChecked }, closes = false) { switch.isChecked = !switch.isChecked }
+		val sizes = listOf(R.id.display_mode_normal_button to R.string.portal_size_fit,
+			R.id.display_mode_zoom_button to R.string.portal_size_zoom,
+			R.id.display_mode_stretch_button to R.string.portal_size_stretch)
+		fun size() = sizes.indexOfFirst { it.first == binding.displayModeToggle.checkedButtonId }.coerceAtLeast(0)
+
+		updateGpuSwitches()
+		val stream = listOf(
+			PortalMenuItem(R.drawable.ic_gamepad, getString(R.string.portal_menu_control_center)) { viewModel.input.pulseButton(ControllerState.BUTTON_PS, 100) },
+			PortalMenuItem(R.drawable.ic_portal_home, getString(R.string.portal_menu_home)) { viewModel.input.pulseButton(ControllerState.BUTTON_PS, 1200) },
+			PortalMenuItem(R.drawable.ic_portal_power, getString(R.string.portal_menu_disconnect)) { finish() })
+		val quick = listOfNotNull(
+			PortalMenu.brightnessItem(this),
+			toggle(R.drawable.ic_portal_wifi, R.string.portal_menu_network, binding.statsSwitch),
+			toggle(R.drawable.ic_gamepad, R.string.portal_menu_controls, binding.onScreenControlsSwitch),
+			toggle(R.drawable.ic_display_normal, R.string.portal_menu_touchpad, binding.touchpadOnlySwitch),
+			PortalMenuItem(R.drawable.ic_resolution, getString(R.string.portal_menu_size), { getString(sizes[size()].second) }, closes = false) {
+				binding.displayModeToggle.check(sizes[(size() + 1) % sizes.size].first)
+			},
+			toggle(R.drawable.ic_resolution, R.string.portal_menu_upscaling, binding.upscalingSwitch).takeIf { binding.upscalingSwitch.isEnabled },
+			toggle(R.drawable.ic_fps, R.string.portal_menu_framegen, binding.frameGenSwitch).takeIf { binding.frameGenSwitch.isEnabled })
+		val menu = PortalMenu(this, listOf(
+			PortalMenuSection(getString(R.string.portal_menu_stream), stream),
+			PortalMenuSection(getString(R.string.portal_menu_quick), quick)))
+		menu.setOnDismissListener {
+			viewModel.input.quickMenuKey = null
+			quickMenu = null
+			hideSystemUI()
+		}
+		quickMenu = menu
+		viewModel.input.quickMenuKey = { code, down -> menu.handleKey(code, down) }
+		menu.show()
+	}
+
 	private fun reconnect()
 	{
 		viewModel.session.shutdown()
@@ -548,6 +619,8 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 	private fun showOverlay()
 	{
+		if(portalLayout)
+			return // replaced by the quick menu
 		updateGpuSwitches()
 		if (isTv()) return  // No touch overlay on TV
 		binding.overlay.isVisible = true
@@ -760,7 +833,9 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	private fun stateChanged(state: StreamState)
 	{
 		Log.i("StreamActivity", "stateChanged: $state pip=$isInPictureInPictureMode")
-		binding.progressBar.visibility = if(state == StreamStateConnecting) View.VISIBLE else View.GONE
+		binding.progressBar.visibility = if(state == StreamStateConnecting && !portalLayout) View.VISIBLE else View.GONE
+		if(portalLayout)
+			updateConnectingScreen(state)
 		updateStatsVisibility()
 
 		when(state)
@@ -786,6 +861,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			is StreamStateQuit ->
 			{
 				viewModel.session.usbController?.stop() // the dialog needs the gamepad
+				quickMenu?.dismiss()
 				donationCoordinator.cancelScheduledOffer()
 				flushStreamTimeSegment()
 				if(dialogContents != StreamQuitDialog)
@@ -821,6 +897,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			is StreamStateCreateError ->
 			{
 				viewModel.session.usbController?.stop() // the dialog needs the gamepad
+				quickMenu?.dismiss()
 				donationCoordinator.cancelScheduledOffer()
 				flushStreamTimeSegment()
 				if(dialogContents != CreateErrorDialog)

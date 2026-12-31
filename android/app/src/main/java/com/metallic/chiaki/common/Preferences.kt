@@ -18,6 +18,8 @@ import io.reactivex.subjects.BehaviorSubject
 import kotlin.math.max
 import kotlin.math.min
 
+private val IS_PLAYSTATION_PORTAL = android.os.Build.MODEL == "PlayStation Portal"
+
 class Preferences(context: Context)
 {
 	private val tokenManager: SecureTokenManager = SecureTokenManager(context)
@@ -115,7 +117,7 @@ class Preferences(context: Context)
 
 	val onScreenControlsEnabledKey get() = resources.getString(R.string.preferences_on_screen_controls_enabled_key)
 	var onScreenControlsEnabled
-		get() = sharedPreferences.getBoolean(onScreenControlsEnabledKey, true)
+		get() = sharedPreferences.getBoolean(onScreenControlsEnabledKey, !IS_PLAYSTATION_PORTAL)
 		set(value) { sharedPreferences.edit().putBoolean(onScreenControlsEnabledKey, value).apply() }
 
 	val touchpadOnlyEnabledKey get() = resources.getString(R.string.preferences_touchpad_only_enabled_key)
@@ -148,6 +150,11 @@ class Preferences(context: Context)
 	var dualShock4Mode // declare a DualShock 4 instead of a DualSense (enable_dualsense=false)
 		get() = sharedPreferences.getBoolean(dualShock4ModeKey, false)
 		set(value) { sharedPreferences.edit().putBoolean(dualShock4ModeKey, value).apply() }
+
+	val portalLayoutKey get() = resources.getString(R.string.preferences_portal_layout_key)
+	var portalLayout // home screen and quick menu styled after the PlayStation Portal
+		get() = sharedPreferences.getBoolean(portalLayoutKey, IS_PLAYSTATION_PORTAL)
+		set(value) { sharedPreferences.edit().putBoolean(portalLayoutKey, value).apply() }
 
 	val dualSenseUsbKey get() = resources.getString(R.string.preferences_dualsense_usb_key)
 	var dualSenseUsb // drive a USB DualSense directly for adaptive triggers. Applied at stream start.

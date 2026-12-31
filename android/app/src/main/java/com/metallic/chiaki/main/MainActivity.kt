@@ -42,6 +42,9 @@ class MainActivity : AppCompatActivity()
 	private lateinit var binding: ActivityMainBinding
 	private lateinit var preferences: Preferences
 	private var currentPage = 0
+	/** The PlayStation Portal look, decided when the activity is created. */
+	private var portalLayout = false
+	private val portalKeysHeld = mutableSetOf<Int>()
 	/** Timestamp of last card-level favorite toggle (used to debounce SELECT+MENU from PS Options). */
 	private var lastCardFavoriteToggleMs = 0L
 	private var integrityManager: AppIntegrityManager? = null
@@ -67,6 +70,10 @@ class MainActivity : AppCompatActivity()
 		
 		binding = ActivityMainBinding.inflate(layoutInflater)
 		setContentView(binding.root)
+
+		portalLayout = preferences.portalLayout
+		if(portalLayout)
+			applyPortalLayout()
 
 		title = ""
 		setSupportActionBar(binding.toolbar)
@@ -98,6 +105,74 @@ class MainActivity : AppCompatActivity()
 	}
 
 	fun onCardFavoriteKeyToggled() { lastCardFavoriteToggleMs = System.currentTimeMillis() }
+
+	private fun applyPortalLayout()
+	{
+		val side = (30 * resources.displayMetrics.density).toInt()
+		binding.root.setBackgroundResource(R.drawable.portal_background)
+		binding.appBarLayout.setBackgroundColor(0)
+		binding.toolbar.layoutParams = binding.toolbar.layoutParams.apply { height = (72 * resources.displayMetrics.density).toInt() }
+		binding.toolbarContent.setPadding(side, 0, side, 0)
+		binding.modeIsland.setBackgroundResource(R.drawable.portal_pill)
+		binding.appTitle.isGone = true
+		binding.actionIsland.isGone = true
+		binding.portalStatus.isGone = false
+		binding.portalMenuButton.setOnClickListener { remotePlayFragment()?.openPortalMenu() }
+		hideSystemBars()
+	}
+
+	private fun hideSystemBars() = androidx.core.view.WindowInsetsControllerCompat(window, binding.root).run {
+		systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+		hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+	}
+
+	private fun remotePlayFragment() = supportFragmentManager.fragments.filterIsInstance<RemotePlayFragment>().firstOrNull()
+
+	override fun onResume()
+	{
+		super.onResume()
+		if(portalLayout != preferences.portalLayout)
+			recreate()
+		else if(portalLayout)
+			com.metallic.chiaki.portal.PortalMenu.applyBrightness(this)
+	}
+
+	override fun onWindowFocusChanged(hasFocus: Boolean)
+	{
+		super.onWindowFocusChanged(hasFocus)
+		if(hasFocus && portalLayout)
+			hideSystemBars()
+	}
+
+	/** Gamepad handling of the portal layout. The Remote Play tab needs no focus: every button has one job. */
+	private fun dispatchPortalKey(event: KeyEvent): Boolean
+	{
+		val home = if(currentPage == 0) remotePlayFragment()?.portalHome else null
+		val action: (() -> Unit)? = when(event.keyCode)
+		{
+			KeyEvent.KEYCODE_BUTTON_L1 -> {{ binding.viewPager.setCurrentItem(0, true) }}
+			KeyEvent.KEYCODE_BUTTON_R1 -> {{ binding.viewPager.setCurrentItem(1, true) }}
+			KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_MODE -> {{ remotePlayFragment()?.openPortalMenu() }}
+			KeyEvent.KEYCODE_BUTTON_Y -> home?.let {{ remotePlayFragment()?.openPortalMenu() }}
+			KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> home?.let {{ it.activate() }}
+			KeyEvent.KEYCODE_DPAD_LEFT -> home?.let {{ it.page(-1) }}
+			KeyEvent.KEYCODE_DPAD_RIGHT -> home?.let {{ it.page(1) }}
+			KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> home?.let {{ }}
+			else -> null
+		}
+		// Act on release: a dialog or stream opened on press would receive the release
+		if(event.action == KeyEvent.ACTION_DOWN && action != null)
+		{
+			portalKeysHeld.add(event.keyCode)
+			return true
+		}
+		if(event.action == KeyEvent.ACTION_UP && portalKeysHeld.remove(event.keyCode))
+		{
+			action?.invoke()
+			return true
+		}
+		return false
+	}
 
 	private fun setupNavigation()
 	{
@@ -147,7 +222,9 @@ class MainActivity : AppCompatActivity()
 			binding.root.enableFocusableInTouchModeForTv(this)
 		}
 		val primaryFocusHighlight = View.OnFocusChangeListener { v, hasFocus ->
-			if (hasFocus) {
+			if (portalLayout)
+				v.setBackgroundResource(if (hasFocus && currentPage == 1) R.drawable.portal_tab_focused else android.R.color.transparent)
+			else if (hasFocus) {
 				v.background = android.graphics.drawable.GradientDrawable().apply {
 					shape = android.graphics.drawable.GradientDrawable.RECTANGLE
 					cornerRadius = 50f
@@ -167,6 +244,7 @@ class MainActivity : AppCompatActivity()
 	/** Keyboard/gamepad routing across toolbar ↔ ViewPager; only the active tab’s list participates. */
 	override fun dispatchKeyEvent(event: KeyEvent): Boolean
 	{
+		if (portalLayout && dispatchPortalKey(event)) return true
 		if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
 		if (event.keyCode == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
 
@@ -413,6 +491,14 @@ class MainActivity : AppCompatActivity()
 
 	private fun updateModeIcons()
 	{
+		if(portalLayout)
+		{
+			binding.remotePlayIcon.imageTintList = ColorStateList.valueOf(ICON_UNSELECTED)
+			binding.cloudPlayIcon.imageTintList = ColorStateList.valueOf(ICON_UNSELECTED)
+			binding.remotePlayIcon.setBackgroundResource(if(currentPage == 0) R.drawable.portal_pill_selected else android.R.color.transparent)
+			binding.cloudPlayIcon.setBackgroundResource(if(currentPage == 1) R.drawable.portal_pill_selected else android.R.color.transparent)
+			return
+		}
 		// Update tint colors
 		binding.remotePlayIcon.imageTintList = ColorStateList.valueOf(
 			if (currentPage == 0) ICON_SELECTED else ICON_UNSELECTED
@@ -432,6 +518,8 @@ class MainActivity : AppCompatActivity()
 
 	private fun updateActionIcons()
 	{
+		if(portalLayout)
+			return
 		// Pylux logo always visible, WiFi icon only on Remote Play
 		binding.appTitle.visibility = View.VISIBLE
 		binding.wifiIcon.visibility = if (currentPage == 0) View.VISIBLE else View.GONE

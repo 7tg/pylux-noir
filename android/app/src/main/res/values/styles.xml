@@ -110,6 +110,20 @@
         <item name="android:textColor">?attr/colorOnSecondary</item>
     </style>
 
+    <style name="PortalMenu" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@drawable/portal_menu_background</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.4</item>
+        <item name="android:windowAnimationStyle">@style/PortalMenu.Animation</item>
+    </style>
+
+    <style name="PortalMenu.Animation" parent="">
+        <item name="android:windowEnterAnimation">@anim/portal_menu_in</item>
+        <item name="android:windowExitAnimation">@anim/portal_menu_out</item>
+    </style>
+
     <style name="StreamTheme" parent="Theme.MaterialComponents.Light.NoActionBar">
         <item name="colorPrimary">@color/primary</item>
         <item name="colorPrimaryDark">@color/primary_dark</item>
