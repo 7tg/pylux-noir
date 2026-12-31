@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.InputDevice
 import androidx.core.content.ContextCompat
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
@@ -86,6 +87,31 @@ class DualSenseUsb(private val context: Context, private val listener: Listener)
 			val flags = if(android.os.Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
 			manager.requestPermission(device, PendingIntent.getBroadcast(context, 0, Intent(ACTION_PERMISSION).setPackage(context.packageName), flags))
 			return true
+		}
+
+		/** True while any instance has the controller claimed. */
+		@Volatile private var claimed = false
+
+		/**
+		 * Gives the controller back to Android if a crash kept [stop] from doing so. Nothing else would
+		 * bring the gamepad back until it is plugged in again.
+		 */
+		fun recover(context: Context)
+		{
+			Thread {
+				val device = findDevice(context) ?: return@Thread
+				val seen = InputDevice.getDeviceIds().any { id -> InputDevice.getDevice(id)?.let { it.vendorId == device.vendorId && it.productId == device.productId } == true }
+				if(claimed || seen || usbManager(context)?.hasPermission(device) != true)
+					return@Thread
+				val iface = hidInterface(device) ?: return@Thread
+				val connection = usbManager(context)?.openDevice(device) ?: return@Thread
+				if(connection.claimInterface(iface, true))
+				{
+					connection.releaseInterface(iface) // reattaches the kernel driver
+					Log.w(TAG, "gave a leftover controller back to Android")
+				}
+				connection.close()
+			}.start()
 		}
 
 		private fun setAttachActivityEnabled(context: Context, enabled: Boolean) =
@@ -183,6 +209,7 @@ class DualSenseUsb(private val context: Context, private val listener: Listener)
 		val rumbleV2 = DualSenseReport.usesRumbleV2(featureReport(connection, iface, DualSenseReport.FIRMWARE_REPORT_ID, DualSenseReport.FIRMWARE_REPORT_SIZE))
 		val l = Link(connection, iface, endpoint(iface, UsbConstants.USB_DIR_IN)!!, endpoint(iface, UsbConstants.USB_DIR_OUT)!!, calibration, rumbleV2)
 		link = l
+		claimed = true
 		lastWritten = null
 		l.reader = Thread({ read(l) }, "$TAG-read").apply { priority = Thread.MAX_PRIORITY }
 		main.post { if(started && link === l) setActive(true) }
@@ -252,6 +279,7 @@ class DualSenseUsb(private val context: Context, private val listener: Listener)
 		l.connection.releaseInterface(l.iface) // also reattaches the kernel driver
 		l.connection.close()
 		link = null
+		claimed = false
 		Log.w(TAG, "controller released")
 	}
 

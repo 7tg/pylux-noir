@@ -121,6 +121,12 @@ class MainActivity : AppCompatActivity()
 		hideSystemBars()
 	}
 
+	override fun onStart()
+	{
+		super.onStart()
+		com.metallic.chiaki.session.DualSenseUsb.recover(applicationContext)
+	}
+
 	private fun hideSystemBars() = androidx.core.view.WindowInsetsControllerCompat(window, binding.root).run {
 		systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
 		hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())

@@ -124,6 +124,19 @@ class PortalOrbView @JvmOverloads constructor(context: Context, attrs: Attribute
 			lastMs = 0L
 	}
 
+	override fun onAttachedToWindow()
+	{
+		super.onAttachedToWindow()
+		// Let the glow fade out behind the toolbar instead of being cut off at the edge of the page
+		var p = parent
+		while(p is android.view.ViewGroup)
+		{
+			p.clipChildren = false
+			p.clipToPadding = false
+			p = p.parent
+		}
+	}
+
 	override fun onVisibilityAggregated(isVisible: Boolean)
 	{
 		super.onVisibilityAggregated(isVisible)
