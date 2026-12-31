@@ -44,6 +44,7 @@ class DataStore(val preferences: Preferences): PreferenceDataStore()
 		preferences.smoothHapticRumbleKey -> preferences.smoothHapticRumble
 		preferences.deviceVibrationFallbackKey -> preferences.deviceVibrationFallback
 		preferences.dualShock4ModeKey -> preferences.dualShock4Mode
+		preferences.dualSenseUsbKey -> preferences.dualSenseUsb
 		preferences.buttonHapticEnabledKey -> preferences.buttonHapticEnabled
 		preferences.gpuUpscalingEnabledKey -> preferences.gpuUpscalingEnabled
 		preferences.frameGenerationEnabledKey -> preferences.frameGenerationEnabled
@@ -65,6 +66,7 @@ class DataStore(val preferences: Preferences): PreferenceDataStore()
 			preferences.smoothHapticRumbleKey -> preferences.smoothHapticRumble = value
 			preferences.deviceVibrationFallbackKey -> preferences.deviceVibrationFallback = value
 			preferences.dualShock4ModeKey -> preferences.dualShock4Mode = value
+			preferences.dualSenseUsbKey -> preferences.dualSenseUsb = value
 			preferences.buttonHapticEnabledKey -> preferences.buttonHapticEnabled = value
 			preferences.gpuUpscalingEnabledKey -> preferences.gpuUpscalingEnabled = value
 			preferences.frameGenerationEnabledKey -> preferences.frameGenerationEnabled = value

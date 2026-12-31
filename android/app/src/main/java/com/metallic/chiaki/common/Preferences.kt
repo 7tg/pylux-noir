@@ -149,6 +149,11 @@ class Preferences(context: Context)
 		get() = sharedPreferences.getBoolean(dualShock4ModeKey, false)
 		set(value) { sharedPreferences.edit().putBoolean(dualShock4ModeKey, value).apply() }
 
+	val dualSenseUsbKey get() = resources.getString(R.string.preferences_dualsense_usb_key)
+	var dualSenseUsb // drive a USB DualSense directly for adaptive triggers. Applied at stream start.
+		get() = sharedPreferences.getBoolean(dualSenseUsbKey, true)
+		set(value) { sharedPreferences.edit().putBoolean(dualSenseUsbKey, value).apply() }
+
 	/** Where the motion data (gyro/accel/orientation) streamed to the console comes
 	 * from. Matches iOS' MotionSource setting. */
 	enum class MotionSource(val value: String)

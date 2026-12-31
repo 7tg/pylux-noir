@@ -13,7 +13,7 @@ import com.metallic.chiaki.common.Preferences
 import com.metallic.chiaki.lib.ControllerState
 import com.metallic.chiaki.lib.OrientationTracker
 
-class StreamInput(val context: Context, val preferences: Preferences)
+class StreamInput(val context: Context, val preferences: Preferences): DualSenseUsb.Listener
 {
 	var controllerStateChangedCallback: ((ControllerState) -> Unit)? = null
 
@@ -224,6 +224,85 @@ class StreamInput(val context: Context, val preferences: Preferences)
 		return true
 	}
 
+	// --- DualSense driven directly over USB (DualSenseUsb) ---
+	// Fed into the same key/motion/touchpad states as Android's events, which stop for this
+	// controller while it is claimed, so button options apply the same way.
+
+	private var usbControllerActive = false
+	private var usbMotionLastNs = 0L
+
+	override fun onUsbControllerActive(active: Boolean)
+	{
+		usbControllerActive = active
+		// Whatever was held when the source changed gets no release event any more
+		keyControllerState.buttons = 0U
+		keyControllerState.l2State = 0U
+		keyControllerState.r2State = 0U
+		motionControllerState.apply {
+			buttons = 0U
+			l2State = 0U
+			r2State = 0U
+			leftX = 0
+			leftY = 0
+			rightX = 0
+			rightY = 0
+		}
+		releaseCapturedTouchpad()
+		processDpadTouch()
+		if(motionResumed)
+			registerMotionSensors()
+		controllerStateUpdated()
+	}
+
+	override fun onUsbControllerInput(input: DualSenseInput)
+	{
+		var buttons = input.buttons and DPAD_BUTTON_MASK.inv() and ControllerState.BUTTON_TOUCHPAD.inv()
+		if(swapCrossMoon)
+		{
+			buttons = swapButtons(buttons, ControllerState.BUTTON_CROSS, ControllerState.BUTTON_MOON)
+			buttons = swapButtons(buttons, ControllerState.BUTTON_BOX, ControllerState.BUTTON_PYRAMID)
+		}
+		if(mapSelectToTouchpad && buttons and ControllerState.BUTTON_SHARE != 0U)
+			buttons = buttons and ControllerState.BUTTON_SHARE.inv() or ControllerState.BUTTON_TOUCHPAD
+		keyControllerState.buttons = buttons
+		motionControllerState.apply {
+			this.buttons = input.buttons and DPAD_BUTTON_MASK
+			l2State = input.l2
+			r2State = input.r2
+			leftX = input.leftX
+			leftY = input.leftY
+			rightX = input.rightX
+			rightY = input.rightY
+		}
+
+		capturedTouchpadControllerState.buttons = input.buttons and ControllerState.BUTTON_TOUCHPAD
+		(capturedTouchIds.keys - input.touches.map { it.id }.toSet()).forEach { id ->
+			capturedTouchIds.remove(id)?.let { capturedTouchpadControllerState.stopTouch(it) }
+		}
+		input.touches.forEach { touch ->
+			val id = capturedTouchIds[touch.id]
+			if(id != null)
+				capturedTouchpadControllerState.setTouchPos(id, touch.x, touch.y)
+			else
+				capturedTouchpadControllerState.startTouch(touch.x, touch.y)?.let { capturedTouchIds[touch.id] = it }
+		}
+
+		// About 60 Hz, see trackerPeriodUs
+		if(usbMotionActive && input.timestampNs - usbMotionLastNs >= 15_000_000L && input.timestampNs >= controllerMotionAcceptFromNs)
+		{
+			usbMotionLastNs = input.timestampNs
+			input.accel.copyInto(controllerAccel)
+			input.gyro.copyInto(controllerGyro)
+			controllerAccelFresh = true
+			updateControllerMotion(input.timestampNs)
+		}
+		processDpadTouch()
+		controllerStateUpdated()
+	}
+
+	private fun swapButtons(buttons: UInt, a: UInt, b: UInt) = (buttons and (a or b).inv()) or
+		(if(buttons and a != 0U) b else 0U) or (if(buttons and b != 0U) a else 0U)
+
 	private val sensorEventListener = object: SensorEventListener {
 		override fun onSensorChanged(event: SensorEvent)
 		{
@@ -328,52 +407,59 @@ class StreamInput(val context: Context, val preferences: Preferences)
 					controllerGyro[0] = event.values[0]
 					controllerGyro[1] = event.values[1]
 					controllerGyro[2] = event.values[2]
-					if(!controllerAccelFresh)
-						return // no live accel yet -- don't warm the tracker up on stale gravity
-					if(!controllerTrackerFeeding)
-					{
-						val rate = Math.sqrt((controllerGyro[0] * controllerGyro[0]
-							+ controllerGyro[1] * controllerGyro[1]
-							+ controllerGyro[2] * controllerGyro[2]).toDouble())
-						if(rate > 0.25)
-							controllerQuietSinceNs = 0L
-						else if(controllerQuietSinceNs == 0L)
-							controllerQuietSinceNs = event.timestamp
-						val quiet = controllerQuietSinceNs != 0L
-							&& event.timestamp - controllerQuietSinceNs >= 250_000_000L
-						val waitedLongEnough =
-							event.timestamp >= controllerMotionAcceptFromNs + 1_500_000_000L
-						if(!quiet && !waitedLongEnough)
-							return
-						controllerTrackerFeeding = true
-					}
+					if(updateControllerMotion(event.timestamp))
+						controllerStateUpdated()
 				}
 				else -> return
 			}
-			val tracker = orientationTracker ?: return
-			tracker.update(
-				controllerGyro[0], controllerGyro[1], controllerGyro[2],
-				controllerAccel[0], controllerAccel[1], controllerAccel[2],
-				event.timestamp / 1000, orientationTrackerOut)
-			controllerTrackerFedSamples++
-			sensorControllerState.gyroX = orientationTrackerOut[0]
-			sensorControllerState.gyroY = orientationTrackerOut[1]
-			sensorControllerState.gyroZ = orientationTrackerOut[2]
-			sensorControllerState.accelX = orientationTrackerOut[3]
-			sensorControllerState.accelY = orientationTrackerOut[4]
-			sensorControllerState.accelZ = orientationTrackerOut[5]
-			if(controllerTrackerFedSamples > 32) // tracker warmup (30 samples) + margin
-			{
-				sensorControllerState.orientX = orientationTrackerOut[6]
-				sensorControllerState.orientY = orientationTrackerOut[7]
-				sensorControllerState.orientZ = orientationTrackerOut[8]
-				sensorControllerState.orientW = orientationTrackerOut[9]
-			}
-			sensorStateFromController = true
-			controllerStateUpdated()
 		}
 
 		override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {}
+	}
+
+	/** Runs the tracker on [controllerGyro] and [controllerAccel]. Returns true if the state changed. */
+	private fun updateControllerMotion(timestampNs: Long): Boolean
+	{
+		if(!controllerAccelFresh)
+			return false // no live accel yet -- don't warm the tracker up on stale gravity
+		if(!controllerTrackerFeeding)
+		{
+			val rate = Math.sqrt((controllerGyro[0] * controllerGyro[0]
+				+ controllerGyro[1] * controllerGyro[1]
+				+ controllerGyro[2] * controllerGyro[2]).toDouble())
+			if(rate > 0.25)
+				controllerQuietSinceNs = 0L
+			else if(controllerQuietSinceNs == 0L)
+				controllerQuietSinceNs = timestampNs
+			val quiet = controllerQuietSinceNs != 0L
+				&& timestampNs - controllerQuietSinceNs >= 250_000_000L
+			val waitedLongEnough =
+				timestampNs >= controllerMotionAcceptFromNs + 1_500_000_000L
+			if(!quiet && !waitedLongEnough)
+				return false
+			controllerTrackerFeeding = true
+		}
+		val tracker = orientationTracker ?: return false
+		tracker.update(
+			controllerGyro[0], controllerGyro[1], controllerGyro[2],
+			controllerAccel[0], controllerAccel[1], controllerAccel[2],
+			timestampNs / 1000, orientationTrackerOut)
+		controllerTrackerFedSamples++
+		sensorControllerState.gyroX = orientationTrackerOut[0]
+		sensorControllerState.gyroY = orientationTrackerOut[1]
+		sensorControllerState.gyroZ = orientationTrackerOut[2]
+		sensorControllerState.accelX = orientationTrackerOut[3]
+		sensorControllerState.accelY = orientationTrackerOut[4]
+		sensorControllerState.accelZ = orientationTrackerOut[5]
+		if(controllerTrackerFedSamples > 32) // tracker warmup (30 samples) + margin
+		{
+			sensorControllerState.orientX = orientationTrackerOut[6]
+			sensorControllerState.orientY = orientationTrackerOut[7]
+			sensorControllerState.orientZ = orientationTrackerOut[8]
+			sensorControllerState.orientW = orientationTrackerOut[9]
+		}
+		sensorStateFromController = true
+		return true
 	}
 
 	/** Device id + SensorManager of the first attached gamepad that exposes a gyroscope, or null. */
@@ -413,12 +499,39 @@ class StreamInput(val context: Context, val preferences: Preferences)
 	/** (Re)register the motion source per the MotionSource preference and what is
 	 * attached. Called on resume and when a controller connects/disconnects. */
 	private var phoneMotionActive = false
+	private var usbMotionActive = false
+	private var motionResumed = false
 	private var controllerMotionDeviceId = -1
+
+	/** Fresh tracker on every (re)registration: after a reconnect the old filter state is stale,
+	 * the timestamp gap would integrate as one huge step, and the high-beta warmup only runs for
+	 * a tracker's first 30 samples -- post-warmup convergence is far too slow to recover from
+	 * either. Costs a yaw re-zero to the current heading, same as a fresh stream (pitch/roll
+	 * re-converge from gravity during warmup, ~0.5s). */
+	private fun resetControllerTracker()
+	{
+		orientationTracker?.dispose()
+		orientationTracker = OrientationTracker()
+		controllerAccelFresh = false
+		controllerMotionAcceptFromNs = android.os.SystemClock.elapsedRealtimeNanos() + 500_000_000L
+		controllerTrackerFeeding = false
+		controllerQuietSinceNs = 0L
+		controllerTrackerFedSamples = 0
+	}
 
 	private fun registerMotionSensors()
 	{
 		val samplingPeriodUs = 4000
 		val source = preferences.motionSource
+		if(usbControllerActive && (source == Preferences.MotionSource.AUTO || source == Preferences.MotionSource.CONTROLLER))
+		{
+			if(usbMotionActive)
+				return
+			unregisterMotionSensors()
+			resetControllerTracker()
+			usbMotionActive = true
+			return
+		}
 		val controllerDevice = when(source)
 		{
 			Preferences.MotionSource.AUTO, Preferences.MotionSource.CONTROLLER -> controllerMotionDeviceOrNull()
@@ -439,19 +552,7 @@ class StreamInput(val context: Context, val preferences: Preferences)
 		if(controllerDevice != null)
 		{
 			val (deviceId, sensorManager) = controllerDevice
-			// Fresh tracker on every (re)registration: after a reconnect the old
-			// filter state is stale, the timestamp gap would integrate as one huge
-			// step, and the high-beta warmup only runs for a tracker's first 30
-			// samples -- post-warmup convergence is far too slow to recover from
-			// either. Costs a yaw re-zero to the current heading, same as a fresh
-			// stream (pitch/roll re-converge from gravity during warmup, ~0.5s).
-			orientationTracker?.dispose()
-			orientationTracker = OrientationTracker()
-			controllerAccelFresh = false
-			controllerMotionAcceptFromNs = android.os.SystemClock.elapsedRealtimeNanos() + 500_000_000L
-			controllerTrackerFeeding = false
-			controllerQuietSinceNs = 0L
-			controllerTrackerFedSamples = 0
+			resetControllerTracker()
 			// 60Hz, NOT samplingPeriodUs: the shared tracker's output deadband
 			// (ORIENT_FUZZ in lib/src/orientation.c) swallows per-update corrections
 			// of beta*dt when dt is small -- at 250Hz the filter freezes right after
@@ -485,7 +586,7 @@ class StreamInput(val context: Context, val preferences: Preferences)
 
 	private fun unregisterMotionSensors()
 	{
-		val wasActive = controllerMotionActive || phoneMotionActive
+		val wasActive = controllerMotionActive || phoneMotionActive || usbMotionActive
 		val phoneSensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
 		phoneSensorManager.unregisterListener(sensorEventListener)
 		controllerSensorManager?.unregisterListener(controllerSensorEventListener)
@@ -493,6 +594,7 @@ class StreamInput(val context: Context, val preferences: Preferences)
 		controllerMotionActive = false
 		controllerMotionDeviceId = -1
 		phoneMotionActive = false
+		usbMotionActive = false
 		if(!wasActive)
 			return // nothing was feeding motion, so there's no stale state to clear
 		resetMotionRates()
@@ -530,6 +632,7 @@ class StreamInput(val context: Context, val preferences: Preferences)
 		@OnLifecycleEvent(Lifecycle.Event.ON_RESUME)
 		fun onResume()
 		{
+			motionResumed = true
 			registerMotionSensors()
 			// Re-evaluate the source when a controller connects or disconnects
 			// (AUTO falls back to the phone and returns to the controller).
@@ -540,6 +643,7 @@ class StreamInput(val context: Context, val preferences: Preferences)
 		@OnLifecycleEvent(Lifecycle.Event.ON_PAUSE)
 		fun onPause()
 		{
+			motionResumed = false
 			val inputManager = context.getSystemService(Context.INPUT_SERVICE) as android.hardware.input.InputManager
 			inputManager.unregisterInputDeviceListener(inputDeviceListener)
 			handler.removeCallbacks(motionReevaluateRunnable)

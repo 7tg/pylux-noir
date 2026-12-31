@@ -78,6 +78,13 @@
             app:defaultValue="false"
             app:icon="@drawable/ic_gamepad" />
 
+        <SwitchPreference
+            app:key="@string/preferences_dualsense_usb_key"
+            app:title="@string/preferences_dualsense_usb_title"
+            app:summary="@string/preferences_dualsense_usb_summary"
+            app:defaultValue="true"
+            app:icon="@drawable/ic_gamepad" />
+
         <ListPreference
             app:key="@string/preferences_motion_source_key"
             app:title="@string/preferences_motion_source_title"

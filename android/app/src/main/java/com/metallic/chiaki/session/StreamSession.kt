@@ -38,7 +38,8 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 	val state: LiveData<StreamState> get() = _state
 	private val _rumbleState = MutableLiveData<RumbleEvent>(RumbleEvent(0U, 0U))
 	val rumbleState: LiveData<RumbleEvent> get() = _rumbleState
-	private val triggers = DualSenseTriggers()
+	/** Null when disabled, or when the console is told it has a DualShock 4 (no trigger effects then). */
+	val usbController = if(input.preferences.dualSenseUsb && !dualShock4Mode) DualSenseUsb(input.context, input) else null
 	// Bumped each time the OPTIONS+SHARE chord fires, so the activity surfaces the in-stream menu.
 	private val _menuRequest = MutableLiveData(0)
 	val menuRequest: LiveData<Int> get() = _menuRequest
@@ -140,7 +141,7 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 				holepunchSession = null
 			}
 		}
-		triggers.reset()
+		usbController?.stop()
 		_state.value = StreamStateIdle
 		//surfaceTexture?.release()
 	}
@@ -157,6 +158,7 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 		if(session != null)
 			return
 		_state.value = StreamStateConnecting
+		usbController?.start()
 
 		val duid = connectInfo.duid
 		val hasPsnToken = !connectInfo.psnToken.isNullOrEmpty()
@@ -416,8 +418,8 @@ class StreamSession(val connectInfo: ConnectInfo, val logManager: LogManager, va
 				_state.postValue(StreamStateLoginPinRequest(event.pinIncorrect))
 			}
 			is RumbleEvent -> _rumbleState.postValue(event)
-			is TriggerEffectsEvent -> triggers.setEffects(event.left, event.right)
-			is TriggerIntensityEvent -> triggers.setIntensity(event.intensity)
+			is TriggerEffectsEvent -> usbController?.setEffects(event.left, event.right)
+			is TriggerIntensityEvent -> usbController?.setIntensity(event.intensity)
 			is AutoRegistEvent -> Log.i("StreamSession", "EVENT: AutoRegist host=${event.host.serverNickname}")
 			is HolepunchEvent -> Log.i("StreamSession", "EVENT: Holepunch")
 			is PsChordEvent -> {

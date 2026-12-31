@@ -16,6 +16,7 @@ import android.util.Log
 import android.util.Rational
 import android.view.*
 import android.widget.EditText
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
@@ -32,6 +33,7 @@ import com.metallic.chiaki.stream.gpu.AdrenoExt
 import com.metallic.chiaki.lib.ConnectInfo
 import com.metallic.chiaki.lib.ConnectVideoProfile
 import com.metallic.chiaki.lib.StreamMetrics
+import com.metallic.chiaki.session.DualSenseUsb
 import com.metallic.chiaki.session.StreamStateConnected
 import com.metallic.chiaki.session.StreamStateConnecting
 import com.metallic.chiaki.session.StreamStateCreateError
@@ -242,6 +244,15 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			val deviceFallback = Preferences(this).deviceVibrationFallback
 			var lastVibrator: Vibrator? = null
 			viewModel.session.rumbleState.observe(this, Observer {
+				val usbController = viewModel.session.usbController
+				if(usbController?.active == true)
+				{
+					lastVibrator?.cancel()
+					lastVibrator = null
+					usbController.rumble((it.left.toInt() * rumbleScale).toInt().coerceIn(0, 255),
+						(it.right.toInt() * rumbleScale).toInt().coerceIn(0, 255), it.effectMs)
+					return@Observer
+				}
 				// Prefer the connected controller's own motor over the phone's
 				// (resolved per event so controller hotplug just works; the device
 				// list is tiny and rumble events are sparse). L/R are averaged into
@@ -314,6 +325,30 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 			.apply { setReferenceCounted(false) }
 	}
 
+	private var usbControllerAsked = false
+	private var usbPermissionPending = false
+
+	/** Returns true if a permission dialog was opened; the stream starts once it is answered. */
+	private fun requestUsbController(): Boolean
+	{
+		if(usbPermissionPending)
+			return true
+		if(usbControllerAsked || viewModel.session.session != null || viewModel.session.usbController == null)
+			return false
+		usbControllerAsked = true
+		usbPermissionPending = DualSenseUsb.requestPermission(applicationContext) { granted ->
+			usbPermissionPending = false
+			if(!granted)
+			{
+				viewModel.preferences.dualSenseUsb = false
+				Toast.makeText(applicationContext, R.string.dualsense_usb_declined, Toast.LENGTH_LONG).show()
+			}
+			if(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+				viewModel.session.resume()
+		}
+		return usbPermissionPending
+	}
+
 	override fun onResume()
 	{
 		super.onResume()
@@ -324,7 +359,9 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		applyDisplayModePreference()
 		// resume() is safe to call even if session is already running -
 		// it returns immediately when session != null
-		viewModel.session.resume()
+		// The permission dialog pauses this activity and would interrupt the stream, so ask first.
+		if(!requestUsbController())
+			viewModel.session.resume()
 		updateStatsVisibility()
 		val inputManager = getSystemService(INPUT_SERVICE) as android.hardware.input.InputManager
 		inputManager.registerInputDeviceListener(touchpadCaptureDeviceListener, Handler(Looper.getMainLooper()))
@@ -748,6 +785,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 			is StreamStateQuit ->
 			{
+				viewModel.session.usbController?.stop() // the dialog needs the gamepad
 				donationCoordinator.cancelScheduledOffer()
 				flushStreamTimeSegment()
 				if(dialogContents != StreamQuitDialog)
@@ -782,6 +820,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 
 			is StreamStateCreateError ->
 			{
+				viewModel.session.usbController?.stop() // the dialog needs the gamepad
 				donationCoordinator.cancelScheduledOffer()
 				flushStreamTimeSegment()
 				if(dialogContents != CreateErrorDialog)
