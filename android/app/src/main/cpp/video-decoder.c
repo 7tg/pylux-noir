@@ -97,6 +97,31 @@ void android_chiaki_video_decoder_fini(AndroidChiakiVideoDecoder *decoder)
 	chiaki_mutex_fini(&decoder->codec_mutex);
 }
 
+/** @param name decoder to use, or NULL for the system's default one for mime */
+static AMediaCodec *start_codec(AndroidChiakiVideoDecoder *decoder, const char *name, const char *mime, AMediaFormat *format)
+{
+	const char *label = name ? name : "default";
+	AMediaCodec *codec = name ? AMediaCodec_createCodecByName(name) : AMediaCodec_createDecoderByType(mime);
+	if(!codec)
+	{
+		CHIAKI_LOGW(decoder->log, "Failed to create %s decoder for %s", label, mime);
+		return NULL;
+	}
+
+	media_status_t r = AMediaCodec_configure(codec, format, decoder->window, NULL, 0);
+	if(r == AMEDIA_OK)
+		r = AMediaCodec_start(codec);
+	if(r != AMEDIA_OK)
+	{
+		CHIAKI_LOGE(decoder->log, "Failed to start %s decoder for %s: %d", label, mime, (int)r);
+		AMediaCodec_delete(codec);
+		return NULL;
+	}
+
+	CHIAKI_LOGI(decoder->log, "Using %s decoder for %s", label, mime);
+	return codec;
+}
+
 void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder, JNIEnv *env, jobject surface)
 {
 	chiaki_mutex_lock(&decoder->codec_mutex);
@@ -134,13 +159,6 @@ void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder
 	const char *mime = chiaki_codec_is_h265(decoder->target_codec) ? "video/hevc" : "video/avc";
 	CHIAKI_LOGI(decoder->log, "Initializing decoder with mime %s", mime);
 
-	decoder->codec = AMediaCodec_createDecoderByType(mime);
-	if(!decoder->codec)
-	{
-		CHIAKI_LOGE(decoder->log, "Failed to create AMediaCodec for mime type %s", mime);
-		goto error_surface;
-	}
-
 	AMediaFormat *format = AMediaFormat_new();
 	AMediaFormat_setString(format, AMEDIAFORMAT_KEY_MIME, mime);
 	AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_WIDTH, decoder->target_width);
@@ -153,34 +171,25 @@ void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder
 	// MediaFormat.KEY_PRIORITY 0 = realtime.
 	AMediaFormat_setInt32(format, "priority", 0);
 
-	media_status_t r = AMediaCodec_configure(decoder->codec, format, decoder->window, NULL, 0);
-	if(r != AMEDIA_OK)
-	{
-		CHIAKI_LOGE(decoder->log, "AMediaCodec_configure() failed: %d", (int)r);
-		AMediaFormat_delete(format);
-		goto error_codec;
-	}
-
-	r = AMediaCodec_start(decoder->codec);
+	// Qualcomm's default decoder doesn't support "low-latency"; a separate one does.
+	decoder->codec = start_codec(decoder, chiaki_codec_is_h265(decoder->target_codec)
+			? "c2.qti.hevc.decoder.low_latency" : "c2.qti.avc.decoder.low_latency", mime, format);
+	if(!decoder->codec)
+		decoder->codec = start_codec(decoder, NULL, mime, format);
 	AMediaFormat_delete(format);
-	if(r != AMEDIA_OK)
-	{
-		CHIAKI_LOGE(decoder->log, "AMediaCodec_start() failed: %d", (int)r);
-		goto error_codec;
-	}
+	if(!decoder->codec)
+		goto error_surface;
 
 	ChiakiErrorCode err = chiaki_thread_create(&decoder->output_thread, android_chiaki_video_decoder_output_thread_func, decoder);
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
 		CHIAKI_LOGE(decoder->log, "Failed to create output thread for AMediaCodec");
-		goto error_codec;
+		AMediaCodec_delete(decoder->codec);
+		decoder->codec = NULL;
+		goto error_surface;
 	}
 
 	goto beach;
-
-error_codec:
-	AMediaCodec_delete(decoder->codec);
-	decoder->codec = NULL;
 
 error_surface:
 	ANativeWindow_release(decoder->window);
