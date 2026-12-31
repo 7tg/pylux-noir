@@ -111,6 +111,8 @@ class MainActivity : AppCompatActivity()
 		val side = (30 * resources.displayMetrics.density).toInt()
 		binding.root.setBackgroundResource(R.drawable.portal_background)
 		binding.appBarLayout.setBackgroundColor(0)
+		// No shadow, it shows as a line under the transparent bar. The elevation has to stay: it keeps the bar above the orb's glow
+		binding.appBarLayout.outlineProvider = null
 		binding.toolbar.layoutParams = binding.toolbar.layoutParams.apply { height = (72 * resources.displayMetrics.density).toInt() }
 		binding.toolbarContent.setPadding(side, 0, side, 0)
 		binding.modeIsland.setBackgroundResource(R.drawable.portal_pill)
