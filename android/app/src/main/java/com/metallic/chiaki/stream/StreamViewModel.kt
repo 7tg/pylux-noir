@@ -4,6 +4,8 @@ package com.metallic.chiaki.stream
 
 import android.app.Application
 import android.content.Context
+import android.hardware.display.DisplayManager
+import android.view.Display
 import androidx.lifecycle.*
 import com.metallic.chiaki.common.LogManager
 import com.metallic.chiaki.session.GpuPipelineConfig
@@ -20,7 +22,7 @@ class StreamViewModel(val application: Application, val connectInfo: ConnectInfo
 
 	val input = StreamInput(application, preferences)
 	val session = StreamSession(connectInfo, logManager, preferences.logVerbose, input, application.assets,
-		GpuPipelineConfig(upscaling = preferences.gpuUpscalingEnabled, frameGeneration = preferences.frameGenerationEnabled,
+		GpuPipelineConfig(upscaling = preferences.gpuUpscalingEnabled, frameGeneration = preferences.frameGenerationEnabled && displayHasRoomForFrameGeneration(),
 			tuning = GpuTuning(
 				sgsrEdgeSharpness = preferences.sgsrSharpness / 10f,
 				sgsrEdgeThreshold255 = preferences.sgsrEdgeThreshold,
@@ -29,6 +31,12 @@ class StreamViewModel(val application: Application, val connectInfo: ConnectInfo
 				extrapolationScale = preferences.frameGenerationScale / 100f)),
 		smoothHapticRumble = preferences.smoothHapticRumble,
 		dualShock4Mode = preferences.dualShock4Mode)
+
+	private fun displayHasRoomForFrameGeneration(): Boolean
+	{
+		val display = (application.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).getDisplay(Display.DEFAULT_DISPLAY)
+		return DisplayModeHelper.hasRoomForFrameGeneration(display.supportedModes.map { it.refreshRate }, connectInfo.videoProfile.maxFPS)
+	}
 
 	private var _onScreenControlsEnabled = MutableLiveData<Boolean>(preferences.onScreenControlsEnabled)
 	val onScreenControlsEnabled: LiveData<Boolean> get() = _onScreenControlsEnabled

@@ -258,6 +258,8 @@ typedef struct android_chiaki_session_t
 	jmethodID java_session_event_regist_meth;
 	jmethodID java_session_event_holepunch_meth;
 	jmethodID java_session_event_ps_chord_meth;
+	jmethodID java_session_event_trigger_effects_meth;
+	jmethodID java_session_event_trigger_intensity_meth;
 	// Cached class refs for CHIAKI_EVENT_REGIST (FindClass doesn't work from native threads)
 	jclass java_target_class;
 	jmethodID java_target_from_value;
@@ -377,13 +379,29 @@ static void android_chiaki_event_cb(ChiakiEvent *event, void *user)
 			chiaki_haptics_rumble_set_intensity(&session->haptics_rumble, event->intensity);
 			break;
 		case CHIAKI_EVENT_TRIGGER_EFFECTS:
+		{
+			// Played by DualSenseTriggers.kt where the device exposes its built-in DualSense
+			uint8_t left[11], right[11];
+			left[0] = event->trigger_effects.type_left;
+			memcpy(left + 1, event->trigger_effects.left, 10);
+			right[0] = event->trigger_effects.type_right;
+			memcpy(right + 1, event->trigger_effects.right, 10);
+			jbyteArray left_java = jnibytearray_create(env, left, sizeof(left));
+			jbyteArray right_java = jnibytearray_create(env, right, sizeof(right));
+			E->CallVoidMethod(env, session->java_session,
+							  session->java_session_event_trigger_effects_meth,
+							  left_java, right_java);
+			break;
+		}
 		case CHIAKI_EVENT_TRIGGER_INTENSITY:
+			E->CallVoidMethod(env, session->java_session,
+							  session->java_session_event_trigger_intensity_meth,
+							  (jint)event->intensity);
+			break;
 		case CHIAKI_EVENT_LED_COLOR:
 		case CHIAKI_EVENT_PLAYER_INDEX:
 		case CHIAKI_EVENT_MOTION_RESET:
-			// Intentionally unhandled on Android: DualSense adaptive triggers have no
-			// public Android API (only reachable via raw USB/BT HID output reports,
-			// which we deliberately do not do), and the same goes for controller LED /
+			// Intentionally unhandled on Android: no public API for controller LED /
 			// player-index. Rumble is NOT lost though: enable_dualsense is true in
 			// sessionCreate, so a PS5 delivers rumble as haptic audio through the
 			// haptics sink (see the chiaki_session_set_haptics_sink_ex setup below),
@@ -446,8 +464,7 @@ JNIEXPORT void JNICALL JNI_FCN(sessionCreate)(JNIEnv *env, jobject obj, jobject 
 	// RP PS5 delivers rumble ONLY as DualSense haptic audio (a DualShock4-declared client
 	// never gets classic type-7 rumble packets -- confirmed on-device: only type-9
 	// PAD_INFO arrives, which carries no motor data), so RP rumble was silent while Cloud
-	// still worked. We can't play rich body haptics or adaptive triggers on Android (no
-	// public API -- those events stay ignored), but the haptics sink registered below
+	// still worked. We can't play rich body haptics on Android, but the haptics sink registered below
 	// converts the haptic-audio PCM to one motor amplitude and re-emits it as a normal
 	// rumble event (same approach as Qt/iOS), so rumble works for both RP and Cloud.
 	// The "DualShock 4 mode" setting opts out (enable_dualsense=false): the console then
@@ -707,6 +724,8 @@ JNIEXPORT void JNICALL JNI_FCN(sessionCreate)(JNIEnv *env, jobject obj, jobject 
 	session->java_session_event_regist_meth = E->GetMethodID(env, session->java_session_class, "eventRegist", "(L"BASE_PACKAGE"/RegistHost;)V");
 	session->java_session_event_holepunch_meth = E->GetMethodID(env, session->java_session_class, "eventHolepunch", "()V");
 	session->java_session_event_ps_chord_meth = E->GetMethodID(env, session->java_session_class, "eventPsChord", "()V");
+	session->java_session_event_trigger_effects_meth = E->GetMethodID(env, session->java_session_class, "eventTriggerEffects", "([B[B)V");
+	session->java_session_event_trigger_intensity_meth = E->GetMethodID(env, session->java_session_class, "eventTriggerIntensity", "(I)V");
 
 	// Cache class refs for CHIAKI_EVENT_REGIST (FindClass won't work from native threads)
 	session->java_target_class = E->NewGlobalRef(env, E->FindClass(env, BASE_PACKAGE"/Target"));

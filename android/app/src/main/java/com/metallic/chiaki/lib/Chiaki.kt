@@ -650,6 +650,10 @@ data class LoginPinRequestEvent(val pinIncorrect: Boolean): Event()
 data class QuitEvent(val reason: QuitReason, val reasonString: String?): Event()
 /** effectMs: how long to play it; a later event replaces it. */
 data class RumbleEvent(val left: UByte, val right: UByte, val effectMs: Int = 1000): Event()
+/** Adaptive trigger effects: effect type followed by its 10 parameters, per trigger. */
+class TriggerEffectsEvent(val left: ByteArray, val right: ByteArray): Event()
+/** Console setting for trigger effect strength (ChiakiDualSenseEffectIntensity). */
+data class TriggerIntensityEvent(val intensity: Int): Event()
 data class AutoRegistEvent(val host: RegistHost): Event()
 object HolepunchEvent: Event()
 object PsChordEvent: Event() // OPTIONS+SHARE chord fired -> surface the in-stream menu
@@ -712,6 +716,16 @@ class Session(connectInfo: ConnectInfo, logFile: String?, logVerbose: Boolean,
 	private fun eventRumble(left: Int, right: Int, effectMs: Int)
 	{
 		event(RumbleEvent(left.toUByte(), right.toUByte(), effectMs))
+	}
+
+	private fun eventTriggerEffects(left: ByteArray, right: ByteArray)
+	{
+		event(TriggerEffectsEvent(left, right))
+	}
+
+	private fun eventTriggerIntensity(intensity: Int)
+	{
+		event(TriggerIntensityEvent(intensity))
 	}
 
 	private fun eventRegist(host: RegistHost)

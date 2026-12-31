@@ -10,6 +10,7 @@ import com.metallic.chiaki.common.ext.isTv
 import android.app.PictureInPictureParams
 import android.content.res.Configuration
 import android.graphics.Matrix
+import android.net.wifi.WifiManager
 import android.os.*
 import android.util.Log
 import android.util.Rational
@@ -305,10 +306,19 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 		override fun onInputDeviceChanged(deviceId: Int) { updatePhysicalTouchpadCapture() }
 	}
 
+	/** Turns Wi-Fi power save off while streaming; it buffers packets for tens of ms between beacons. */
+	private val wifiLock by lazy {
+		val mode = if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+			else @Suppress("DEPRECATION") WifiManager.WIFI_MODE_FULL_HIGH_PERF
+		(applicationContext.getSystemService(WIFI_SERVICE) as WifiManager).createWifiLock(mode, "pylux:stream")
+			.apply { setReferenceCounted(false) }
+	}
+
 	override fun onResume()
 	{
 		super.onResume()
 		activityStopped = false
+		wifiLock.acquire()
 		Log.i("StreamActivity", "onResume: pip=$isInPictureInPictureMode session=${viewModel.session.session != null}")
 		hideSystemUI()
 		applyDisplayModePreference()
@@ -345,6 +355,7 @@ class StreamActivity : AppCompatActivity(), View.OnSystemUiVisibilityChangeListe
 	{
 		super.onStop()
 		activityStopped = true
+		wifiLock.release()
 		Log.i("StreamActivity", "onStop: pip=$isInPictureInPictureMode finishing=$isFinishing")
 		// When not in PiP, ensure the session is properly shut down.
 		// This handles the normal exit path (redundant with onPause, but safe).

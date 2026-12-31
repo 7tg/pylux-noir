@@ -3,7 +3,9 @@
 package com.metallic.chiaki.stream
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DisplayModeHelperTest
@@ -52,6 +54,16 @@ class DisplayModeHelperTest
 		val b = m60.copy(id = 6, refreshRate = 60.6f)
 		assertNull(DisplayModeHelper.pickHighestRefresh(m60, listOf(m60, a)))
 		assertEquals(b, DisplayModeHelper.pickHighestRefresh(m60, listOf(m60, b)))
+	}
+
+	@Test
+	fun frameGenerationNeedsSpareVsyncs()
+	{
+		assertFalse(DisplayModeHelper.hasRoomForFrameGeneration(listOf(60.000004f), 60)) // PlayStation Portal
+		assertTrue(DisplayModeHelper.hasRoomForFrameGeneration(listOf(60f), 30))
+		assertTrue(DisplayModeHelper.hasRoomForFrameGeneration(listOf(60f, 120f), 60)) // Tab S9
+		assertTrue(DisplayModeHelper.hasRoomForFrameGeneration(listOf(60f, 90f), 60))
+		assertFalse(DisplayModeHelper.hasRoomForFrameGeneration(emptyList(), 60))
 	}
 
 	@Test

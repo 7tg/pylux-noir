@@ -62,6 +62,10 @@ object DisplayModeHelper
 		return best.refreshRate
 	}
 
+	/** Generated frames need vsyncs the stream does not already fill (60 FPS on a 60 Hz panel has none). */
+	fun hasRoomForFrameGeneration(refreshRates: List<Float>, streamFps: Int): Boolean =
+		(refreshRates.maxOrNull() ?: 0f) >= streamFps * 1.4f
+
 	/** The refresh rate of the display mode currently in use (for the stats overlay). */
 	fun currentRefreshRate(activity: Activity): Float
 	{
